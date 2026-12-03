@@ -492,17 +492,41 @@
       $('jobs').querySelectorAll('.retry-job').forEach((button) => button.addEventListener('click', retryJob));
     }
 
+    function apiSettingsPayload() {
+      return {
+        presetId: $('presetSelect').value,
+        baseUrl: $('baseUrl').value,
+        apiFormat: $('apiFormat').value,
+        apiKey: $('apiKey').value,
+        model: $('model').value.trim(),
+        gradingMode: $('gradingMode').value,
+        maxScore: $('maxScore').value,
+        maxOutputTokens: $('maxOutputTokens').value,
+        aiUseDetection: $('aiUseDetection').checked
+      };
+    }
+
+    function clearEnteredApiKey() {
+      if ($('apiKey').value.trim()) {
+        $('apiKey').value = '';
+        updateApiKeyBadge(true);
+      }
+    }
+
     async function retryFailed(jobId, triggerButton) {
+      if (!$('model').value.trim()) return showMessage('재시도에 사용할 AI 모델을 선택하거나 모델 ID를 입력해 주세요.', true);
       if (triggerButton) triggerButton.disabled = true;
       isQueueActionBusy = true;
       queueStatusRequestId += 1;
-      showMessage('실패한 항목을 다시 채점합니다...');
+      showMessage('현재 설정된 모델(' + $('model').value.trim() + ')로 실패한 항목을 다시 채점합니다...');
       try {
-        const res = await call('retryFailedJobs', jobId || '');
+        const res = await call('retryFailedJobs', jobId || '', apiSettingsPayload());
+        clearEnteredApiKey();
         queueStatusRequestId += 1;
         renderJobs((res && Array.isArray(res.jobs)) ? res.jobs : []);
         const items = res && res.retriedItems ? (' (실패 제출물 ' + res.retriedItems + '건)') : '';
-        showMessage('작업 ' + ((res && res.retriedJobs) || 0) + '개를 재시도했습니다' + items + '. 상태 새로고침으로 진행 상황을 확인하세요.');
+        const modelInfo = res && res.model ? (' 모델: ' + res.model + '.') : '';
+        showMessage('작업 ' + ((res && res.retriedJobs) || 0) + '개를 재시도했습니다' + items + '.' + modelInfo + ' 상태 새로고침으로 진행 상황을 확인하세요.');
       } catch (error) {
         showMessage(error.message || String(error), true);
         if (triggerButton) triggerButton.disabled = false;
@@ -766,7 +790,8 @@
       showMessage('예약 큐의 모든 작업을 실행합니다...');
       queueStatusRequestId += 1;
       try {
-        const jobs = await call('runAllQueuedJobs');
+        const jobs = await call('runAllQueuedJobs', apiSettingsPayload());
+        clearEnteredApiKey();
         queueStatusRequestId += 1;
         renderJobs(jobs);
         showMessage('예약 큐 전체 실행을 시작했습니다.');

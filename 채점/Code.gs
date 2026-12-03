@@ -1159,11 +1159,43 @@ function resetStoppedJobState_(job, defaultErrorMsg) {
   return true;
 }
 
+/**
+ * 사이드바에서 넘어온 API 설정(프리셋·URL·규격·키·모델 등)이 있으면 저장해서 현재 설정으로 만듭니다.
+ */
+function saveSettingsIfProvided_(request) {
+  const req = request || {};
+  const hasInput = ['presetId', 'baseUrl', 'apiFormat', 'apiKey', 'model'].some(function(key) {
+    return req[key] !== undefined;
+  });
+  if (hasInput) saveSettings(req);
+}
+
+/**
+ * 지금 저장된 설정의 모델·API 연결 정보(presetId, baseUrl, apiFormat, model)를 작업에 다시 적용합니다.
+ * 예약 큐에 추가할 때 고정된 모델 대신, 재시도하는 시점의 모델로 채점하기 위한 것입니다.
+ * 채점 기준(정량/정성 모드, 만점, 출력 토큰, AI 사용 의심 분석)은 작업에 고정된 값을 그대로 둡니다.
+ * 설정이 비었거나 API 키가 없으면 작업을 바꾸지 않고 false를 반환합니다.
+ */
+function applyCurrentApiSettingsToJob_(job) {
+  const settings = getSettings_();
+  const presetId = String(settings.activePresetId || '');
+  const apiFormat = normalizeApiFormat_(settings.apiFormat);
+  const baseUrl = resolveBaseUrl_(settings.baseUrl, apiFormat);
+  const model = String(settings.model || '').trim();
+  if (!model || !baseUrl || !getApiKey_(presetId)) return false;
+  job.presetId = presetId;
+  job.apiFormat = apiFormat;
+  job.baseUrl = baseUrl;
+  job.model = model;
+  return true;
+}
+
 function retryStoppedJobs() {
   let resetJobsCount = 0;
   loadJobs_().forEach(function(job) {
     if (job.status !== 'STOPPED' && job.status !== 'ERROR') return;
     if (resetStoppedJobState_(job, '중단된 작업을 재시도 대기열로 복구했습니다.')) {
+      applyCurrentApiSettingsToJob_(job);
       saveJob_(job);
       resetJobsCount += 1;
     }
@@ -1175,9 +1207,19 @@ function retryStoppedJobs() {
  * 실패한 제출물(ERROR)이 있거나 중단/실패 상태인 작업을 다시 채점 대기열에 넣고 바로 실행합니다.
  * jobId를 주면 그 작업만, 비우면 재시도할 수 있는 모든 작업을 대상으로 합니다.
  * 이미 채점된 제출물은 다시 채점하지 않고, 같은 결과 시트에 이어서 기록합니다.
+ * 재시도하는 작업은 큐에 추가할 때 고정된 모델이 아니라 지금 설정된 모델·API 연결로 채점합니다.
+ * request에 사이드바의 현재 API 설정이 있으면 먼저 저장합니다.
  */
-function retryFailedJobs(jobId) {
+function retryFailedJobs(jobId, request) {
   const targetId = String(jobId || '');
+  saveSettingsIfProvided_(request);
+  const current = getSettings_();
+  if (!String(current.model || '').trim()) {
+    throw new Error('재시도에 사용할 AI 모델을 선택하거나 모델 ID를 입력해 주세요.');
+  }
+  if (!getApiKey_(current.activePresetId)) {
+    throw new Error('API 키를 먼저 저장하거나 설정 시트에서 프리셋을 선택해 주세요.');
+  }
   let retriedJobs = 0;
   let retriedItems = 0;
   let runningSkipped = false;
@@ -1194,6 +1236,7 @@ function retryFailedJobs(jobId) {
     const retryable = failedItems > 0 || job.status === 'STOPPED' || job.status === 'ERROR';
     if (!retryable) return;
     if (resetStoppedJobState_(job, failedItems ? '실패한 제출물 ' + failedItems + '건을 다시 채점합니다.' : '중단된 작업을 다시 채점합니다.')) {
+      applyCurrentApiSettingsToJob_(job);
       job.completed = (job.submissions || []).filter(function(item) {
         return item.status === 'DONE' || item.status === 'ERROR';
       }).length;
@@ -1214,11 +1257,13 @@ function retryFailedJobs(jobId) {
   return {
     retriedJobs: retriedJobs,
     retriedItems: retriedItems,
+    model: String(getSettings_().model || ''),
     jobs: getQueueStatus()
   };
 }
 
-function runAllQueuedJobs() {
+function runAllQueuedJobs(request) {
+  saveSettingsIfProvided_(request);
   const nowIso = new Date().toISOString();
   loadJobs_().forEach(function(job) {
     if (['WAITING', 'QUEUED', 'RUNNING'].indexOf(job.status) >= 0) {
@@ -1230,6 +1275,7 @@ function runAllQueuedJobs() {
     }
     if (job.status === 'STOPPED' || job.status === 'ERROR') {
       if (resetStoppedJobState_(job, '중단된 작업을 다시 채점합니다.')) {
+        applyCurrentApiSettingsToJob_(job);
         saveJob_(job);
       }
     }
