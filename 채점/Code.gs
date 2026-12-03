@@ -1073,6 +1073,7 @@ function getQueueStatus() {
       const submissions = job.submissions || [];
       const completed = submissions.filter(function(item) { return item.status === 'DONE' || item.status === 'ERROR'; }).length;
       const errors = submissions.filter(function(item) { return item.status === 'ERROR'; }).length;
+      const retryableErrors = submissions.filter(function(item) { return item.status === 'ERROR' && item.docId; }).length;
       return {
         jobId: job.jobId,
         courseName: job.courseName,
@@ -1084,6 +1085,7 @@ function getQueueStatus() {
         total: submissions.length,
         completed: completed,
         errors: errors,
+        retryableErrors: retryableErrors,
         scheduledAt: toIso_(job.scheduledAt),
         updatedAt: toIso_(job.updatedAt),
         error: job.error || ''
@@ -1167,6 +1169,53 @@ function retryStoppedJobs() {
     }
   });
   return resetJobsCount;
+}
+
+/**
+ * 실패한 제출물(ERROR)이 있거나 중단/실패 상태인 작업을 다시 채점 대기열에 넣고 바로 실행합니다.
+ * jobId를 주면 그 작업만, 비우면 재시도할 수 있는 모든 작업을 대상으로 합니다.
+ * 이미 채점된 제출물은 다시 채점하지 않고, 같은 결과 시트에 이어서 기록합니다.
+ */
+function retryFailedJobs(jobId) {
+  const targetId = String(jobId || '');
+  let retriedJobs = 0;
+  let retriedItems = 0;
+  let runningSkipped = false;
+  const nowIso = new Date().toISOString();
+  loadJobs_().forEach(function(job) {
+    if (targetId && job.jobId !== targetId) return;
+    if (job.status === 'RUNNING') {
+      runningSkipped = true;
+      return;
+    }
+    const failedItems = (job.submissions || []).filter(function(item) {
+      return item.status === 'ERROR' && item.docId;
+    }).length;
+    const retryable = failedItems > 0 || job.status === 'STOPPED' || job.status === 'ERROR';
+    if (!retryable) return;
+    if (resetStoppedJobState_(job, failedItems ? '실패한 제출물 ' + failedItems + '건을 다시 채점합니다.' : '중단된 작업을 다시 채점합니다.')) {
+      job.completed = (job.submissions || []).filter(function(item) {
+        return item.status === 'DONE' || item.status === 'ERROR';
+      }).length;
+      job.updatedAt = nowIso;
+      saveJob_(job);
+      retriedJobs += 1;
+      retriedItems += failedItems;
+    }
+  });
+  if (!retriedJobs) {
+    throw new Error(runningSkipped
+      ? '채점이 진행 중인 작업은 끝난 뒤에 재시도할 수 있습니다.'
+      : '재시도할 실패 항목이 없습니다. (문서 ID가 없는 제출물은 재시도 대상이 아닙니다.)');
+  }
+  PropertiesService.getUserProperties().deleteProperty(APP.providerCooldownProperty);
+  installQueueTrigger_();
+  processQueue();
+  return {
+    retriedJobs: retriedJobs,
+    retriedItems: retriedItems,
+    jobs: getQueueStatus()
+  };
 }
 
 function runAllQueuedJobs() {

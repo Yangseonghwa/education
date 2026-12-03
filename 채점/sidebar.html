@@ -141,6 +141,7 @@
     <h2>예약 큐 확인</h2>
     <div id="jobs"><div class="subtle">작업 없음</div></div>
     <button type="button" id="runAll">예약 큐 전체 실행</button>
+    <button type="button" class="secondary" id="retryFailed" disabled>실패 항목 전체 재시도</button>
     <div class="row">
       <button type="button" class="secondary" id="refreshJobs">상태 새로고침</button>
       <button type="button" class="danger" id="clearFinishedJobs" disabled>완료/실패 목록 전체 삭제</button>
@@ -443,9 +444,22 @@
       return ['DONE', 'STOPPED', 'ERROR'].indexOf(status) >= 0;
     }
 
+    function isRetryableJob(job) {
+      if (!job || job.status === 'RUNNING') return false;
+      return job.retryableErrors > 0 || job.status === 'STOPPED' || job.status === 'ERROR';
+    }
+
     function renderJobs(jobs) {
       data.jobs = Array.isArray(jobs) ? jobs : [];
       const finishedCount = data.jobs.filter((job) => isFinishedOrFailedStatus(job.status)).length;
+      const retryableCount = data.jobs.filter(isRetryableJob).length;
+      const retryBtn = $('retryFailed');
+      if (retryBtn) {
+        retryBtn.disabled = retryableCount === 0;
+        retryBtn.textContent = retryableCount > 0
+          ? ('실패 항목 전체 재시도 (' + retryableCount + '개 작업)')
+          : '실패 항목 전체 재시도';
+      }
       const clearBtn = $('clearFinishedJobs');
       if (clearBtn) {
         clearBtn.disabled = finishedCount === 0;
@@ -470,10 +484,35 @@
           (job.resultSheetName ? '<div class="job-meta">결과 시트: ' + escapeHtml(job.resultSheetName) + '</div>' : '') +
           (job.errors ? '<div class="job-meta" style="color:#b3261e">오류 ' + escapeHtml(job.errors) + '건</div>' : '') +
           (job.error ? '<div class="job-meta" style="color:#b3261e">' + escapeHtml(job.error) + '</div>' : '') +
+          (isRetryableJob(job) ? '<button type="button" class="retry-job" data-job-id="' + escapeHtml(job.jobId) + '">' + (job.retryableErrors ? ('실패 ' + escapeHtml(job.retryableErrors) + '건 재시도') : '다시 채점') + '</button>' : '') +
           (canDelete ? '<button type="button" class="secondary delete-job" data-job-id="' + escapeHtml(job.jobId) + '">' + deleteLabel + '</button>' : '') +
           '</div>';
       }).join('');
       $('jobs').querySelectorAll('.delete-job').forEach((button) => button.addEventListener('click', deleteJob));
+      $('jobs').querySelectorAll('.retry-job').forEach((button) => button.addEventListener('click', retryJob));
+    }
+
+    async function retryFailed(jobId, triggerButton) {
+      if (triggerButton) triggerButton.disabled = true;
+      isQueueActionBusy = true;
+      queueStatusRequestId += 1;
+      showMessage('실패한 항목을 다시 채점합니다...');
+      try {
+        const res = await call('retryFailedJobs', jobId || '');
+        queueStatusRequestId += 1;
+        renderJobs((res && Array.isArray(res.jobs)) ? res.jobs : []);
+        const items = res && res.retriedItems ? (' (실패 제출물 ' + res.retriedItems + '건)') : '';
+        showMessage('작업 ' + ((res && res.retriedJobs) || 0) + '개를 재시도했습니다' + items + '. 상태 새로고침으로 진행 상황을 확인하세요.');
+      } catch (error) {
+        showMessage(error.message || String(error), true);
+        if (triggerButton) triggerButton.disabled = false;
+      } finally {
+        isQueueActionBusy = false;
+      }
+    }
+
+    function retryJob(event) {
+      return retryFailed(event.currentTarget.dataset.jobId, event.currentTarget);
     }
 
     async function refreshQueueStatus() {
@@ -738,6 +777,7 @@
         isQueueActionBusy = false;
       }
     });
+    $('retryFailed').addEventListener('click', () => retryFailed('', $('retryFailed')));
     $('refreshJobs').addEventListener('click', async () => {
       $('refreshJobs').disabled = true;
       try {
