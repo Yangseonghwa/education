@@ -1825,22 +1825,20 @@ function formatSheetTimestamp_(dateValue) {
 }
 
 /**
- * 과제명, 사용된 모델명, 채점 일시가 명확하게 포함된 결과 시트 이름(예: 과제명_모델명_YYYYMMDD_HHMMSS)을 생성합니다.
+ * 클래스명과 과제명으로 결과 시트 이름(예: 1반_샤를법칙탐구)을 생성합니다.
+ * 같은 이름이 이미 있으면 allocateUniqueResultSheetName_ 에서 _2, _3 을 붙입니다.
  */
-function buildResultSheetName_(job, customTimestamp) {
-  const rawAssignment = String((job && (job.assignmentTitle || job.courseName)) || '과제')
-    .replace(/[\\/:?*\[\]]/g, ' ')
-    .replace(/\s+/g, ' ')
-    .trim()
-    .slice(0, 40) || '과제';
-  const rawModel = String((job && job.model) || 'AI모델')
-    .trim()
-    .replace(/^models\//i, '')
-    .replace(/[\\/:?*\[\]\s]+/g, '-')
-    .replace(/^-+|-+$/g, '')
-    .slice(0, 30) || 'AI모델';
-  const timestamp = customTimestamp || formatSheetTimestamp_(job && (job.createdAt || job.scheduledAt));
-  return sanitizeSheetName_(rawAssignment + '_' + rawModel + '_' + timestamp);
+function buildResultSheetName_(job) {
+  const cleanPart_ = function(value, fallback, maxLength) {
+    return String(value || '')
+      .replace(/[\\/:?*\[\]]/g, ' ')
+      .replace(/\s+/g, ' ')
+      .trim()
+      .slice(0, maxLength) || fallback;
+  };
+  const className = cleanPart_(job && job.courseName, '클래스', 40);
+  const assignmentName = cleanPart_(job && job.assignmentTitle, '과제', 50);
+  return sanitizeSheetName_(className + '_' + assignmentName);
 }
 
 /**
