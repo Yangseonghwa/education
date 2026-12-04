@@ -15,9 +15,9 @@ const APP = {
   submissionsSheet: 'AI채점_제출물',
   resultsSheet: 'AI채점_결과',
   resultHeaders: [
-    '학생명', '점수', '만점', 'AI 의심', 'AI 의심 점수', '정성점수', '피드백', '신뢰도',
-    '채점일시', '클래스', '과제', '학생ID', '학생 답안', '정답지', 'AI 의심 이유',
-    'AI 의심 근거', '작업ID', '문항별 점수'
+    '학생명', '점수', '만점', '정성점수', '피드백', '신뢰도',
+    '채점일시', '클래스', '과제', '학생ID', '학생 답안', '정답지',
+    '작업ID', '문항별 점수'
   ],
   settingsKey: 'AI_GRADING_SETTINGS',
   queueIndexKey: 'AI_GRADING_QUEUE_INDEX',
@@ -309,7 +309,6 @@ function applyConfigPreset(presetId) {
     gradingMode: currentSettings.gradingMode,
     maxScore: currentSettings.maxScore,
     maxOutputTokens: currentSettings.maxOutputTokens,
-    aiUseDetection: currentSettings.aiUseDetection,
     activePresetId: preset.id,
     activePresetName: preset.name
   };
@@ -527,7 +526,6 @@ function saveSettings(settings) {
     gradingMode: input.gradingMode === 'all' ? 'all' : 'quantitative',
     maxScore: normalizeMaxScore_(input.maxScore !== undefined ? input.maxScore : currentSettings.maxScore),
     maxOutputTokens: normalizeOutputTokens_(input.maxOutputTokens !== undefined ? input.maxOutputTokens : currentSettings.maxOutputTokens),
-    aiUseDetection: input.aiUseDetection === undefined ? currentSettings.aiUseDetection : toBoolean_(input.aiUseDetection),
     activePresetId: input.presetId !== undefined ? String(input.presetId || '') : (currentSettings.activePresetId || ''),
     activePresetName: preset ? preset.name : (input.presetId === '' ? '' : (currentSettings.activePresetName || ''))
   };
@@ -952,8 +950,7 @@ function createJobs(request) {
       model: req.model,
       gradingMode: req.gradingMode,
       maxScore: req.maxScore,
-      maxOutputTokens: req.maxOutputTokens,
-      aiUseDetection: req.aiUseDetection
+      maxOutputTokens: req.maxOutputTokens
     });
   }
   const settings = getSettings_();
@@ -985,9 +982,6 @@ function createJobs(request) {
   const mode = req.gradingMode === 'all' ? 'all' : 'quantitative';
   const maxScore = normalizeMaxScore_(req.maxScore || settings.maxScore);
   const maxOutputTokens = normalizeOutputTokens_(req.maxOutputTokens || settings.maxOutputTokens);
-  const aiUseDetection = req.aiUseDetection === undefined
-    ? settings.aiUseDetection
-    : toBoolean_(req.aiUseDetection);
   const courseName = String(req.courseName || getClassFolderName_(assignmentFolder.breadcrumbs) || 'Classroom');
   const assignmentTitle = String(req.assignmentFolderName || assignmentFolder.folderName || '과제');
   const submissions = listFolderSubmissions_(assignmentFolder, assignmentTitle, courseName);
@@ -1017,7 +1011,6 @@ function createJobs(request) {
     maxScore: maxScore,
     model: model,
     maxOutputTokens: maxOutputTokens,
-    aiUseDetection: aiUseDetection,
     resultSheetName: '',
     status: 'WAITING',
     total: submissions.length,
@@ -1039,11 +1032,7 @@ function createJobs(request) {
         feedback: '',
         confidence: '',
         error: item.docId ? '' : 'Google Docs 제출물을 찾지 못했습니다.',
-        updatedAt: now.toISOString(),
-        aiUseSuspicion: 'not_checked',
-        aiUseSuspicionScore: 0,
-        aiUseSuspicionReason: '',
-        aiUseEvidence: ''
+        updatedAt: now.toISOString()
       };
     })
   };
@@ -1173,7 +1162,7 @@ function saveSettingsIfProvided_(request) {
 /**
  * 지금 저장된 설정의 모델·API 연결 정보(presetId, baseUrl, apiFormat, model)를 작업에 다시 적용합니다.
  * 예약 큐에 추가할 때 고정된 모델 대신, 재시도하는 시점의 모델로 채점하기 위한 것입니다.
- * 채점 기준(정량/정성 모드, 만점, 출력 토큰, AI 사용 의심 분석)은 작업에 고정된 값을 그대로 둡니다.
+ * 채점 기준(정량/정성 모드, 만점, 출력 토큰)은 작업에 고정된 값을 그대로 둡니다.
  * 설정이 비었거나 API 키가 없으면 작업을 바꾸지 않고 false를 반환합니다.
  */
 function applyCurrentApiSettingsToJob_(job) {
@@ -1443,10 +1432,6 @@ function processStoredJob_(job, startedAt) {
       item.feedback = normalized.feedback;
       item.confidence = normalized.confidence;
       item.error = '';
-      item.aiUseSuspicion = normalized.aiUseSuspicion;
-      item.aiUseSuspicionScore = normalized.aiUseSuspicionScore;
-      item.aiUseSuspicionReason = normalized.aiUseSuspicionReason;
-      item.aiUseEvidence = normalized.aiUseEvidence;
       resultRows.push(buildResultRow_(job, item, normalized));
     });
     if (resultRows.length) {
@@ -1523,22 +1508,22 @@ function buildResultRow_(job, submission, normalized) {
     job.courseName
   );
   return [
-    pureStudentName, normalized.score, Number(job.maxScore), normalized.aiUseSuspicion,
-    normalized.aiUseSuspicionScore, normalized.qualitativeScore, normalized.feedback,
+    pureStudentName, normalized.score, Number(job.maxScore),
+    normalized.qualitativeScore, normalized.feedback,
     normalized.confidence, new Date(), job.courseName, job.assignmentTitle, submission.studentId,
     'https://docs.google.com/document/d/' + submission.docId + '/edit',
     'https://docs.google.com/document/d/' + job.answerKeyId + '/edit',
-    normalized.aiUseSuspicionReason, normalized.aiUseEvidence, job.jobId, normalized.itemDetail || ''
+    job.jobId, normalized.itemDetail || ''
   ];
 }
 
 function writeResultRowsOnce_(sheet, rows) {
   const lastRow = sheet.getLastRow();
-  const existing = lastRow > 1 ? sheet.getRange(2, 13, lastRow - 1, 5).getValues() : [];
+  const existing = lastRow > 1 ? sheet.getRange(2, 11, lastRow - 1, 3).getValues() : [];
   const rowByKey = {};
   existing.forEach(function(row, index) {
     const answerUrl = String(row[0] || '');
-    const jobId = String(row[4] || '');
+    const jobId = String(row[2] || '');
     if (answerUrl && jobId) rowByKey[jobId + '|' + answerUrl] = index + 2;
   });
   const appendRows = [];
@@ -1546,7 +1531,7 @@ function writeResultRowsOnce_(sheet, rows) {
     const safeRow = row.map(function(value) {
       return typeof value === 'string' ? safeSheetText_(value) : value;
     });
-    const key = String(row[16]) + '|' + String(row[12]);
+    const key = String(row[12]) + '|' + String(row[10]);
     const existingRow = rowByKey[key];
     if (existingRow) {
       sheet.getRange(existingRow, 1, 1, safeRow.length).setValues([safeRow]);
@@ -1692,9 +1677,7 @@ function gradeAssignmentWithApi_(job, answerKeyText, documents) {
   const rubricRule = rubric
     ? '정답지에는 문항별 채점표가 있고 gradingData.rubric에 문항 id·유형·배점이 정리되어 있다. 각 학생마다 rubric의 모든 문항 id에 대해 답안에서 해당 부분을 찾아 0 이상 max 이하의 점수를 items 배열({"id","score","note"})로 반환하라. 총점·합계는 계산하지 마라(프로그램이 합산하므로 quantitativeScore·qualitativeScore·finalScore는 0으로 둔다). 정량 문항은 정답·허용 답안과 일치할 때만 배점을 주고, 부분 점수는 정답지에 명시된 경우에만 준다. 정성 문항은 정답지의 기준·수준표에 따라 채점하고, 정답이 정해지지 않은 자유 기록(생각·다짐·선택 이유·상상 등)은 의견의 옳고 그름이 아니라 기준(구체성, 수업 개념과의 연결, 타당성)으로만 평가한다. 비어 있거나 안내 문장틀·예시 문장만 그대로 남은 칸은 0점이다. 만점이 아니거나 정성 문항이면 note에 20자 안팎의 짧은 이유를 적어라. ' + (job.gradingMode === 'all' ? '' : '이번 평가는 정량만 반영하므로 정성 문항은 채점하지 말고 items에서 빼라. ')
     : '';
-  const aiDetectionRule = job.aiUseDetection
-    ? '정성평가 문장에 대해 AI 사용 의심 신호도 분석하라. 학생이 본인/AI 표시 칸에서 AI로 표시한 부분은 AI 사용을 스스로 밝힌 것이므로 분석에서 제외하고, 본인으로 표시했거나 표시가 없는데 AI 작성 신호가 강한 부분만 분석하라. 이는 확정 판정이 아니라 참고용 휴리스틱이며, 문체만으로 단정하지 마라. aiUseSuspicion은 high|medium|low 중 하나, aiUseSuspicionScore는 0~100, aiUseSuspicionReason은 짧은 설명, aiUseEvidence는 답안에서 관찰된 근거 문장 배열로 반환하라.'
-    : 'AI 사용 의심 분석은 요청되지 않았다. aiUseSuspicion은 not_checked, aiUseSuspicionScore는 0, aiUseSuspicionReason과 aiUseEvidence는 빈 값으로 반환하라.';
+  const thinkingRule = '학생의 AI 사용은 당연한 것으로 본다. AI 사용 여부나 작성자 표시(본인/AI)를 의심하거나 감점·가점 요소로 삼지 마라. 정성평가는 학생이 AI가 준 내용을 포함해 얼마나 스스로 이해하고 판단·보완하며 자기 생각을 발전시키려 노력했는지를 정답지 기준에 따라 판단하라(근거를 들어 설명, 수업 개념과의 연결, 구체적 사례·적용, 자기 말로 다시 표현, 한계나 더 알고 싶은 점). 내용 없는 일반론이나 단순 복사처럼 사고 노력이 드러나지 않으면 낮게 평가하되 이유는 "사고 노력이 드러나지 않음"처럼 내용으로만 설명하고 AI 작성 여부는 언급하지 마라. feedback에는 사고를 한 단계 더 발전시킬 구체적 제안을 한 줄 포함하라.';
   // 외부 API 전송 시 개인정보 보호를 위해 항상 익명화된 이름(학생_1 등)과 익명 문서명(제출물_1 등)만 전송합니다.
   const gradingData = JSON.stringify({
     answerKey: answerKeyText,
@@ -1718,11 +1701,11 @@ function gradeAssignmentWithApi_(job, answerKeyText, documents) {
     '총점은 ' + Number(job.maxScore) + '점이다. 평가 모드: ' + (job.gradingMode === 'all' ? '정량+정성' : '정량만') + '.',
     gradingRule,
     rubricRule,
-    aiDetectionRule,
+    thinkingRule,
     '정답지에 명시된 배점과 채점 기준을 우선하며, 불확실한 경우 confidence를 낮춰라.',
     '학생별 결과를 빠짐없이 반환하고 submissionId를 절대 변경하지 마라.',
     '오직 유효한 JSON만 반환하라. Markdown 코드 펜스나 설명은 금지한다.',
-    'JSON 형식: {"results":[{"submissionId":"문자열","items":[{"id":"문항 id","score":숫자,"note":"짧은 이유"}],"quantitativeScore":숫자,"qualitativeScore":숫자,"finalScore":숫자,"feedback":"짧고 구체적인 피드백","confidence":"high|medium|low","aiUseSuspicion":"high|medium|low|not_checked","aiUseSuspicionScore":숫자,"aiUseSuspicionReason":"문자열","aiUseEvidence":["문자열"]}]}',
+    'JSON 형식: {"results":[{"submissionId":"문자열","items":[{"id":"문항 id","score":숫자,"note":"짧은 이유"}],"quantitativeScore":숫자,"qualitativeScore":숫자,"finalScore":숫자,"feedback":"짧고 구체적인 피드백","confidence":"high|medium|low"}]}',
     '\n=== GRADING DATA JSON ===\n' + gradingData
   ].join('\n');
   const outputTokens = normalizeOutputTokens_(job.maxOutputTokens);
@@ -2106,8 +2089,6 @@ function normalizeGrade_(result, job, anonymousName, realStudentName, rubric) {
     }
   }
   const rawFeedback = restoreAnonymousNameInText_(String(result.feedback || '') + missingNote, anonymousName, realStudentName);
-  const rawReason = restoreAnonymousNameInText_(String(result.aiUseSuspicionReason || ''), anonymousName, realStudentName);
-  const rawEvidence = restoreAnonymousNameInText_(normalizeEvidence_(result.aiUseEvidence), anonymousName, realStudentName);
   return {
     score: round_(clamp_(finalScoreValue, 0, maxScore)),
     quantitativeScore: round_(quantValue),
@@ -2116,11 +2097,7 @@ function normalizeGrade_(result, job, anonymousName, realStudentName, rubric) {
     feedback: rawFeedback.slice(0, 2000),
     confidence: forcedLowConfidence ? 'low' : (['high', 'medium', 'low'].indexOf(String(result.confidence || '').toLowerCase()) >= 0
       ? String(result.confidence).toLowerCase()
-      : 'medium'),
-    aiUseSuspicion: job.aiUseDetection ? normalizeSuspicionLevel_(result.aiUseSuspicion) : 'not_checked',
-    aiUseSuspicionScore: job.aiUseDetection ? clamp_(Number(result.aiUseSuspicionScore) || 0, 0, 100) : 0,
-    aiUseSuspicionReason: job.aiUseDetection ? rawReason.slice(0, 1000) : '',
-    aiUseEvidence: job.aiUseDetection ? rawEvidence : ''
+      : 'medium')
   };
 }
 
@@ -2167,7 +2144,6 @@ function getSettings_() {
     gradingMode: 'quantitative',
     maxScore: 100,
     maxOutputTokens: APP.defaultMaxOutputTokens,
-    aiUseDetection: false,
     activePresetId: '',
     activePresetName: ''
   };
@@ -2183,7 +2159,6 @@ function getSettings_() {
       gradingMode: value.gradingMode === 'all' ? 'all' : 'quantitative',
       maxScore: normalizeMaxScore_(value.maxScore),
       maxOutputTokens: normalizeOutputTokens_(value.maxOutputTokens || APP.defaultMaxOutputTokens),
-      aiUseDetection: toBoolean_(value.aiUseDetection),
       activePresetId: String(value.activePresetId || ''),
       activePresetName: String(value.activePresetName || '')
     };
@@ -2223,16 +2198,6 @@ function normalizeOutputTokens_(value) {
   const tokens = Number(value);
   if (!isFinite(tokens) || tokens < APP.minOutputTokens) return APP.defaultMaxOutputTokens;
   return Math.min(Math.floor(tokens), APP.maxOutputTokens);
-}
-
-function normalizeSuspicionLevel_(value) {
-  const level = String(value || '').toLowerCase();
-  return ['high', 'medium', 'low'].indexOf(level) >= 0 ? level : 'not_checked';
-}
-
-function normalizeEvidence_(value) {
-  if (Array.isArray(value)) return value.map(function(item) { return String(item); }).join(' | ').slice(0, 2000);
-  return String(value || '').slice(0, 2000);
 }
 
 function toBoolean_(value) {

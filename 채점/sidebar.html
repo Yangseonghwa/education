@@ -132,8 +132,7 @@
       <div><label for="maxOutputTokens">최대 출력 토큰</label><input id="maxOutputTokens" type="number" min="1024" max="65536" step="1024" value="16384"></div>
     </div>
     <div class="subtle">학생 이름은 외부 API 전송 시 익명(학생_1 등)으로 변환되며, 재채점 시 모델·일시가 포함된 새 시트에 기록됩니다.</div>
-    <label><input id="aiUseDetection" type="checkbox"> 정성평가 문장의 AI 사용 의심 분석 포함</label>
-    <div class="subtle">확정 판정이 아닌 참고용 신호이며, 의심 수준과 근거 문장을 결과 시트에 기록합니다.</div>
+    <div class="subtle">AI 사용은 당연한 것으로 보며 의심 분석은 하지 않습니다. 정성평가는 학생이 스스로 이해하고 판단·보완하며 생각을 발전시키려 한 노력(근거, 개념 연결, 구체적 사례, 자기 말 표현)을 정답지 기준으로 평가합니다.</div>
     <button type="button" id="start">예약 큐에 추가</button>
     <div id="message" class="status" role="status" aria-live="polite">준비 중...</div>
   </div>
@@ -502,8 +501,7 @@
         model: $('model').value.trim(),
         gradingMode: $('gradingMode').value,
         maxScore: $('maxScore').value,
-        maxOutputTokens: $('maxOutputTokens').value,
-        aiUseDetection: $('aiUseDetection').checked
+        maxOutputTokens: $('maxOutputTokens').value
       };
     }
 
@@ -584,7 +582,6 @@
         $('gradingMode').value = data.settings.gradingMode || 'quantitative';
         $('maxScore').value = data.settings.maxScore || 100;
         $('maxOutputTokens').value = data.settings.maxOutputTokens || 16384;
-        $('aiUseDetection').checked = Boolean(data.settings.aiUseDetection);
         const hasBaseUrl = Boolean($('baseUrl').value.trim());
         const loadMessage = (data.errors && data.errors.length)
           ? data.errors.join('\n')
@@ -676,8 +673,7 @@
           model: $('model').value,
           gradingMode: $('gradingMode').value,
           maxScore: $('maxScore').value,
-          maxOutputTokens: $('maxOutputTokens').value,
-          aiUseDetection: $('aiUseDetection').checked
+          maxOutputTokens: $('maxOutputTokens').value
         });
         $('apiKey').value = '';
         updateApiKeyBadge(res && res.hasApiKey);
@@ -767,7 +763,6 @@
           gradingMode: $('gradingMode').value,
           maxScore: $('maxScore').value,
           maxOutputTokens: $('maxOutputTokens').value,
-          aiUseDetection: $('aiUseDetection').checked,
           model: $('model').value.trim()
         });
         if ($('apiKey').value.trim()) {
