@@ -126,6 +126,7 @@
       <option value="quantitative">정량평가만 반영</option>
       <option value="all">정량 + 정성평가 모두 반영</option>
     </select>
+    <div class="subtle">정답지에 문항별 채점표(<code>[A1] 정량 | 3점 | ...</code>)가 있으면 문항별로 채점해 합산하고, 채점표 합계가 만점과 다르면 비율로 환산합니다. 정량만 반영하면 정량 문항만 합산합니다.</div>
     <div class="row">
       <div><label for="maxScore">만점</label><input id="maxScore" type="number" min="1" max="100000" step="1" value="100"></div>
       <div><label for="maxOutputTokens">최대 출력 토큰</label><input id="maxOutputTokens" type="number" min="1024" max="65536" step="1024" value="16384"></div>
