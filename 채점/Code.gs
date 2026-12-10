@@ -2030,7 +2030,7 @@ function formatSheetTimestamp_(dateValue) {
 }
 
 /**
- * 클래스명과 과제명으로 결과 시트 이름(예: 1반_샤를법칙탐구)을 생성합니다.
+ * 클래스명과 과제명으로 결과 시트 이름(예: 1반_과학탐구)을 생성합니다.
  * 같은 이름이 이미 있으면 allocateUniqueResultSheetName_ 에서 _2, _3 을 붙입니다.
  */
 function buildResultSheetName_(job) {
