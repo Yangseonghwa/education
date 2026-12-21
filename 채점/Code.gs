@@ -1671,19 +1671,25 @@ function gradeAssignmentWithApi_(job, answerKeyText, documents) {
     throw error;
   }
   const gradingRule = job.gradingMode === 'all'
-    ? '정량평가 점수와 정성평가 점수를 모두 반영해 finalScore를 계산한다.'
-    : '빈칸, 객관식, 단답형 등 정량적으로 판정 가능한 문항만 점수에 반영한다. 정성평가는 0점으로 두고 참고 피드백만 작성한다.';
+    ? '정량 문항(빈칸 채우기, 객관식, 주관식 등)과 의도·성실도(정성) 문항(문장 만들기+단어 선택 이유, 미래 의도 기록란 등)을 모두 채점해 반영한다.'
+    : '정량 문항(빈칸 채우기, 객관식, 주관식 등)만 점수에 반영한다. 의도·성실도(정성) 문항은 점수에 반영하지 않고 참고 피드백만 작성한다.';
   const rubric = parseRubric_(answerKeyText);
   const rubricRule = rubric
-    ? '정답지에는 문항별 채점표가 있고 gradingData.rubric에 문항 id·유형·배점이 정리되어 있다. 각 학생마다 rubric의 모든 문항 id에 대해 답안에서 해당 부분을 찾아 0 이상 max 이하의 점수를 items 배열({"id","score","note"})로 반환하라. 문항 번호가 학습지에 B-1, C-1, D-1처럼 하이픈이 있거나 빈칸 (①)~(⑥)으로 표기되어 있어도 items의 id는 gradingData.rubric의 id를 그대로 사용하라. 총점·합계는 계산하지 마라(프로그램이 합산하므로 quantitativeScore·qualitativeScore·finalScore는 0으로 둔다). 정량 문항은 정답·허용 답안과 일치할 때만 배점을 주고, 부분 점수는 정답지에 명시된 경우에만 준다. 정성 문항은 정답지의 기준·수준표에 따라 채점하고, 정답이 정해지지 않은 자유 기록(생각·다짐·선택 이유·상상 등)은 의견의 옳고 그름이 아니라 기준(구체성, 수업 개념과의 연결, 타당성)으로만 평가한다. 비어 있거나 안내 문장틀·예시 문장만 그대로 남은 칸은 0점이다. 만점이 아니거나 정성 문항이면 note에 20자 안팎의 짧은 이유를 적어라. ' + (job.gradingMode === 'all' ? '' : '이번 평가는 정량만 반영하므로 정성 문항은 채점하지 말고 items에서 빼라. ')
+    ? '정답지에는 문항별 채점표가 있고 gradingData.rubric에 문항 id·유형·영역·배점이 정리되어 있다. 각 학생마다 rubric의 모든 문항 id에 대해 답안에서 해당 부분을 찾아 0 이상 max 이하의 점수를 items 배열({"id","score","note"})로 반환하라. 문항 번호가 학습지에 B-1, C-1, D-1, E-1처럼 하이픈이 있거나 빈칸 (①)~(⑥)으로 표기되어 있어도 items의 id는 gradingData.rubric의 id를 그대로 사용하라. 총점·합계는 계산하지 마라(프로그램이 합산하므로 quantitativeScore·qualitativeScore·finalScore는 0으로 둔다). [정량 문항] 빈칸 채우기·객관식·주관식은 정답 및 핵심 개념 포함 여부 중심으로 채점하되, 정답지에 명시된 허용 표현·유의어(띄어쓰기·일상어·화학식 등)를 인정하고 부분 점수는 정답지 기준을 따른다. [의도·성실도(정성) 문항] 문장 만들기+단어 선택 이유, 미래 의도 기록란 등은 정답/오답을 가리지 않고 정답지 루브릭에 따라 공정하게 채점한다. 비어 있거나 안내 문장틀·예시 문장만 그대로 남은 칸, "모름"·"없음"·단답 복사 등 무성의 답안은 0점 처리한다. 만점이 아니거나 의도·성실도(정성) 문항이면 note에 20자 안팎의 짧은 이유를 적어라. ' + (job.gradingMode === 'all' ? '' : '이번 평가는 정량만 반영하므로 의도·성실도(정성) 문항은 채점하지 말고 items에서 빼라. ')
     : '';
-  const thinkingRule = '학생의 AI 사용은 당연한 것으로 본다. AI 사용 여부를 의심하거나 감점·가점 요소로 삼지 마라. 정성평가는 학생이 AI가 준 내용을 포함해 얼마나 스스로 이해하고 판단·보완하며 자기 생각을 발전시키려 노력했는지를 정답지 기준에 따라 판단하라(근거를 들어 설명, 수업 개념과의 연결, 구체적 사례·적용, 자기 말로 다시 표현, 한계나 더 알고 싶은 점). 내용 없는 일반론이나 단순 복사처럼 사고 노력이 드러나지 않으면 낮게 평가하되 이유는 "사고 노력이 드러나지 않음"처럼 내용으로만 설명하고 AI 작성 여부는 언급하지 마라. feedback에는 사고를 한 단계 더 발전시킬 구체적 제안을 한 줄 포함하라.';
+  const thinkingRule = '학생의 AI 사용은 허용된다. 의도·성실도(정성) 문항은 정답/오답을 가리지 않고 다음 3가지 기준으로 공정하게 채점하라: ① 오늘 배운 개념과의 연관성 ② 단어 선택 이유 또는 미래 의도의 구체성·진정성 ③ 빈칸·"모름"·"없음"·단답 복사 같은 무성의 답안 대비 성실한 작성 정도. 내용이 부족하면 "개념 연관성이 부족함" 또는 "이유가 구체적이지 않음"처럼 작성 내용 기준으로만 설명하라. feedback에는 학생의 작성 내용을 인정하고 생각을 한 단계 더 넓혀 줄 격려형 피드백을 한 줄 포함하라.';
   // 외부 API 전송 시 개인정보 보호를 위해 항상 익명화된 이름(학생_1 등)과 익명 문서명(제출물_1 등)만 전송합니다.
   const rubricForPrompt = rubric
     ? rubric.items.filter(function(item) {
         return job.gradingMode === 'all' || item.type !== 'qualitative';
       }).map(function(item) {
-        return { id: item.id, type: item.type === 'qualitative' ? '정성' : '정량', max: item.max };
+        const entry = {
+          id: item.id,
+          type: item.type === 'qualitative' ? (item.label || '의도·성실도') : '정량',
+          max: item.max
+        };
+        if (item.area) entry.area = item.area;
+        return entry;
       })
     : undefined;
   const gradingData = JSON.stringify({
@@ -1919,9 +1925,11 @@ function normalizeItemId_(value) {
 }
 
 /**
- * 정답지의 문항별 채점표를 읽습니다. 한 줄에 한 문항이며 형식은 다음과 같습니다.
- *   [A1] 정량 | 3점 | 빈칸 (①) 정답: 전압 (허용: 볼트)
- *   [B2] 정성 | 6점 | 기준: 개념을 문장에 맞게 사용했는가 ...
+ * 정답지의 문항별 채점표를 읽습니다. 한 줄에 한 문항이며 v2.0 및 기존 v1.2 형식을 모두 지원합니다.
+ *   v2.0: [A1] 정량 | 3점 | 영역1 빈칸채우기 | 정답: 질소 / 인정: N2
+ *   v2.0: [B1] 의도·성실도 | 11점 | 영역2 문장만들기 | 11점: 개념과 연관... / 0점: 빈칸·무성의
+ *   v1.2: [A1] 정량 | 3점 | 빈칸 (①) 정답: 전압 (허용: 볼트)
+ *   v1.2: [B2] 정성 | 7점 | 기준: 개념을 문장에 맞게 사용했는가 ...
  * Export to Docs 변환 과정에서 앞쪽 글머리 기호·번호·굵은 표시(**)·표 구분선(|)이 붙어도 유연하게 읽습니다.
  * 채점표 줄이 하나도 없으면 null을 반환하고, 이전 방식(AI가 통째로 채점)으로 동작합니다.
  */
@@ -1933,14 +1941,36 @@ function parseRubric_(answerKeyText) {
       .replace(/^\s*(?:[-*•·●○▪▫|｜]+\s*|\d+[.)]\s+)+/, '')
       .replace(/\*\*|__/g, '')
       .trim();
-    const m = cleanedLine.match(/^[\[［]\s*([^\]］]+?)\s*[\]］]\s*(?:[|｜]\s*)?(정량(?:평가)?|정성(?:평가)?)\s*[|｜]\s*(\d+(?:\.\d+)?)\s*점?\s*(?:[|｜]\s*(.*))?$/);
+    const m = cleanedLine.match(/^[\[［]\s*([^\]］]+?)\s*[\]］]\s*(?:[|｜]\s*)?(정량(?:평가)?|정성(?:평가)?|의도(?:[·•/,+\s]*성실도)?|성실도)\s*[|｜]\s*(\d+(?:\.\d+)?)\s*점?\s*(?:[|｜]\s*(.*))?$/);
     if (!m) return;
     const id = normalizeItemId_(m[1]);
     const max = Number(m[3]);
     if (!id || seen[id] || !isFinite(max) || max <= 0) return;
     seen[id] = true;
-    const note = String(m[4] || '').replace(/\s*[|｜]\s*$/, '').trim().slice(0, 200);
-    items.push({ id: id, type: m[2].indexOf('정성') === 0 ? 'qualitative' : 'quantitative', max: max, note: note });
+    const rawType = String(m[2] || '').replace(/\s+/g, '');
+    const isQualitative = rawType.indexOf('정량') !== 0;
+    const label = isQualitative ? (rawType.indexOf('의도') >= 0 || rawType.indexOf('성실') >= 0 ? '의도·성실도' : '정성') : '정량';
+    const rawRest = String(m[4] || '').replace(/\s*[|｜]\s*$/, '').trim();
+    let area = '';
+    let noteText = rawRest;
+    const pipeIdx = rawRest.search(/[|｜]/);
+    if (pipeIdx > 0) {
+      const candidateArea = rawRest.slice(0, pipeIdx).trim();
+      const remainder = rawRest.slice(pipeIdx + 1).trim();
+      if (candidateArea && remainder && (candidateArea.indexOf('영역') === 0 || candidateArea.length <= 24)) {
+        area = candidateArea;
+        noteText = remainder;
+      }
+    }
+    const item = {
+      id: id,
+      type: isQualitative ? 'qualitative' : 'quantitative',
+      label: label,
+      max: max,
+      note: noteText.slice(0, 240)
+    };
+    if (area) item.area = area;
+    items.push(item);
   });
   if (!items.length) return null;
   const quantMax = items.filter(function(i) { return i.type === 'quantitative'; }).reduce(function(a, i) { return a + i.max; }, 0);

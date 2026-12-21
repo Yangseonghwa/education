@@ -123,16 +123,16 @@
     <h2>채점 방식</h2>
     <label for="gradingMode">점수 반영 범위</label>
     <select id="gradingMode">
-      <option value="quantitative">정량평가만 반영</option>
-      <option value="all">정량 + 정성평가 모두 반영</option>
+      <option value="quantitative">정량만 (빈칸·객관식·주관식)</option>
+      <option value="all">정량 + 의도·성실도 (전체)</option>
     </select>
-    <div class="subtle">정답지에 문항별 채점표(<code>[A1] 정량 | 3점 | ...</code>)가 있으면 문항별로 채점해 합산하고, 채점표 합계가 만점과 다르면 비율로 환산합니다. 정량만 반영하면 정량 문항만 합산합니다.</div>
+    <div class="subtle">정답지에 문항별 채점표(<code>[A1] 정량 | 3점 | 영역1 빈칸채우기 | ...</code>, 기존 v1.2 형식도 호환)가 있으면 문항별로 채점해 합산하고, 채점표 합계가 만점과 다르면 비율로 환산합니다. 정량만 선택하면 정량 문항만 합산합니다.</div>
     <div class="row">
       <div><label for="maxScore">만점</label><input id="maxScore" type="number" min="1" max="100000" step="1" value="100"></div>
       <div><label for="maxOutputTokens">최대 출력 토큰</label><input id="maxOutputTokens" type="number" min="1024" max="65536" step="1024" value="16384"></div>
     </div>
-    <div class="subtle">학생 이름은 외부 API 전송 시 익명(학생_1 등)으로 변환되며, 재채점 시 모델·일시가 포함된 새 시트에 기록됩니다.</div>
-    <div class="subtle">AI 사용은 당연한 것으로 보며 의심 분석은 하지 않습니다. 정성평가는 학생이 스스로 이해하고 판단·보완하며 생각을 발전시키려 한 노력(근거, 개념 연결, 구체적 사례, 자기 말 표현)을 정답지 기준으로 평가합니다.</div>
+    <div class="subtle">학생 이름은 외부 API 전송 시 익명(학생_1 등)으로 변환되며, 재채점 시 별도 새 시트(<code>클래스명_과제명</code>)에 기록됩니다.</div>
+    <div class="subtle">학생의 AI 사용은 허용됩니다. 의도·성실도 문항(문장 만들기·단어 선택 이유·미래 의도 기록)은 개념 연관성, 구체성·진정성, 성실한 작성 정도를 루브릭 기준으로 평가합니다.</div>
     <button type="button" id="start">예약 큐에 추가</button>
     <div id="message" class="status" role="status" aria-live="polite">준비 중...</div>
   </div>
