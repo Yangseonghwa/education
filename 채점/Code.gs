@@ -31,6 +31,9 @@ const APP = {
   providerRetryDelayMs: 10 * 60 * 1000,
   maxProviderRetries: 5,
   retrySubmissionBatchSize: 13,
+  defaultSubmissionBatchSize: 12,
+  maxInterruptions: 3,
+  maxStartElapsedMs: 150000,
   minOutputTokens: 1024,
   defaultMaxOutputTokens: 16384,
   maxOutputTokens: 65536,
@@ -149,8 +152,8 @@ function initializeConfigSheetTemplate_(sheet) {
   sheet.setFrozenRows(1);
   const sampleRows = [
     ['OpenAI 기본', 'chat_completions', 'https://api.openai.com/v1', '', 'gpt-4o-mini', 'OpenAI 공식 API'],
-    ['Google Gemini', 'gemini', 'https://generativelanguage.googleapis.com/v1beta', '', 'gemini-2.5-flash', 'Google AI Studio API'],
-    ['Anthropic Claude', 'claude', 'https://api.anthropic.com/v1', '', 'claude-3-5-sonnet-latest', 'Anthropic 공식 API']
+    ['Google Gemini', 'gemini', 'https://generativelanguage.googleapis.com/v1beta', '', 'gemini-3.5-flash-lite', 'Google AI Studio API'],
+    ['Anthropic Claude', 'claude', 'https://api.anthropic.com/v1', '', 'claude-sonnet-5-6', 'Anthropic 공식 API']
   ];
   sheet.getRange(2, 1, sampleRows.length, headers.length).setValues(sampleRows);
 }
@@ -1138,6 +1141,7 @@ function resetStoppedJobState_(job, defaultErrorMsg) {
   job.status = 'QUEUED';
   job.scheduledAt = nowIso;
   job.providerRetryCount = 0;
+  job.interruptCount = 0;
   if (String(job.error || '').indexOf('JSON') >= 0) {
     job.submissionBatchSize = APP.retrySubmissionBatchSize;
     job.error = 'JSON 응답 오류 제출물을 작은 묶음(' + APP.retrySubmissionBatchSize + '명 이하)으로 다시 채점합니다.';
@@ -1290,7 +1294,7 @@ function processQueue() {
     recoverStoredJobs_();
     const jobs = loadJobs_();
     for (let index = 0; index < jobs.length; index += 1) {
-      if (Date.now() - startedAt > APP.maxRuntimeMs) break;
+      if (Date.now() - startedAt > APP.maxStartElapsedMs) break;
       if (Number(properties.getProperty(APP.providerCooldownProperty) || 0) > Date.now()) break;
       if (isRunnableJob_(jobs[index])) processStoredJob_(jobs[index], startedAt);
     }
@@ -1314,7 +1318,7 @@ function processStoredJob_(job, startedAt) {
     return item.status === 'PENDING' && item.docId;
   });
   const configuredBatchSize = Number(job.submissionBatchSize);
-  const batchSize = configuredBatchSize > 0 ? configuredBatchSize : pendingCandidates.length;
+  const batchSize = configuredBatchSize > 0 ? configuredBatchSize : APP.defaultSubmissionBatchSize;
   const candidates = pendingCandidates.slice(0, batchSize);
   if (!candidates.length) {
     job.completed = submissions.filter(function(item) { return item.status === 'DONE' || item.status === 'ERROR'; }).length;
@@ -1359,6 +1363,20 @@ function processStoredJob_(job, startedAt) {
     return;
   }
 
+  const rubricProblem = findRubricProblem_(answerKeyText);
+  if (rubricProblem) {
+    candidates.forEach(function(item) {
+      item.status = 'PENDING';
+      item.error = rubricProblem;
+      item.updatedAt = new Date().toISOString();
+    });
+    job.status = 'STOPPED';
+    job.error = rubricProblem;
+    job.updatedAt = new Date().toISOString();
+    saveJob_(job);
+    return;
+  }
+
   const validCandidates = [];
   const documents = [];
   for (let i = 0; i < candidates.length; i += 1) {
@@ -1380,7 +1398,10 @@ function processStoredJob_(job, startedAt) {
         item.updatedAt = new Date().toISOString();
         continue;
       }
-      const anonymizedText = anonymizeSubmissionText_(rawText, item.studentName, item.docName, anonymousName);
+      const anonymizedText = maskClassmateNames_(
+        anonymizeSubmissionText_(rawText, item.studentName, item.docName, anonymousName),
+        submissions.filter(function(other) { return other !== item; }).map(function(other) { return other.studentName; })
+      );
       validCandidates.push(item);
       documents.push({
         submissionId: item.submissionId,
@@ -1437,7 +1458,10 @@ function processStoredJob_(job, startedAt) {
     if (resultRows.length) {
       const resultSheet = getAssignmentResultSheet_(job);
       writeResultRowsOnce_(resultSheet, resultRows);
+      // 피드백은 시트에 기록했으므로 저장 용량을 줄이기 위해 작업 기록에서는 비웁니다.
+      validCandidates.forEach(function(item) { if (item.status === 'DONE') item.feedback = ''; });
     }
+    job.interruptCount = 0;
     job.completed = submissions.filter(function(item) { return item.status === 'DONE' || item.status === 'ERROR'; }).length;
     job.status = job.completed >= submissions.length ? 'DONE' : 'QUEUED';
     job.providerRetryCount = 0;
@@ -1569,7 +1593,16 @@ function recoverStoredJobs_() {
       }
     });
     if (changed) {
+      job.interruptCount = (Number(job.interruptCount) || 0) + 1;
       job.status = 'QUEUED';
+      job.submissionBatchSize = Math.max(1, Math.floor((Number(job.submissionBatchSize) || APP.defaultSubmissionBatchSize) / 2));
+      if (job.interruptCount >= APP.maxInterruptions) {
+        (job.submissions || []).forEach(function(item) {
+          if (item.status === 'PENDING') item.status = 'ERROR';
+        });
+        job.status = 'STOPPED';
+        job.error = '실행이 ' + job.interruptCount + '회 중단되어(시간 초과 가능) 자동 재시도를 멈췄습니다. 더 빠른 모델로 바꿔 재시도하세요.';
+      }
       job.updatedAt = new Date().toISOString();
       saveJob_(job);
     }
@@ -1677,7 +1710,7 @@ function gradeAssignmentWithApi_(job, answerKeyText, documents) {
   const rubricRule = rubric
     ? '정답지에는 문항별 채점표가 있고 gradingData.rubric에 문항 id·유형·영역·배점이 정리되어 있다. 각 학생마다 rubric의 모든 문항 id에 대해 답안에서 해당 부분을 찾아 0 이상 max 이하의 점수를 items 배열({"id","score","note"})로 반환하라. 문항 번호가 학습지에 B-1, C-1, D-1, E-1처럼 하이픈이 있거나 빈칸 (①)~(⑥)으로 표기되어 있어도 items의 id는 gradingData.rubric의 id를 그대로 사용하라. 총점·합계는 계산하지 마라(프로그램이 합산하므로 quantitativeScore·qualitativeScore·finalScore는 0으로 둔다). [정량 문항] 빈칸 채우기·객관식·주관식은 정답 및 핵심 개념 포함 여부 중심으로 채점하되, 정답지에 명시된 허용 표현·유의어(띄어쓰기·일상어·화학식 등)를 인정하고 부분 점수는 정답지 기준을 따른다. [의도·성실도(정성) 문항] 문장 만들기+단어 선택 이유, 미래 의도 기록란 등은 정답/오답을 가리지 않고 정답지 루브릭에 따라 공정하게 채점한다. 비어 있거나 안내 문장틀·예시 문장만 그대로 남은 칸, "모름"·"없음"·단답 복사 등 무성의 답안은 0점 처리한다. 만점이 아니거나 의도·성실도(정성) 문항이면 note에 20자 안팎의 짧은 이유를 적어라. ' + (job.gradingMode === 'all' ? '' : '이번 평가는 정량만 반영하므로 의도·성실도(정성) 문항은 채점하지 말고 items에서 빼라. ')
     : '';
-  const thinkingRule = '학생의 AI 사용은 허용된다. 의도·성실도(정성) 문항은 정답/오답을 가리지 않고 다음 3가지 기준으로 공정하게 채점하라: ① 오늘 배운 개념과의 연관성 ② 단어 선택 이유 또는 미래 의도의 구체성·진정성 ③ 빈칸·"모름"·"없음"·단답 복사 같은 무성의 답안 대비 성실한 작성 정도. 내용이 부족하면 "개념 연관성이 부족함" 또는 "이유가 구체적이지 않음"처럼 작성 내용 기준으로만 설명하라. feedback에는 학생의 작성 내용을 인정하고 생각을 한 단계 더 넓혀 줄 격려형 피드백을 한 줄 포함하라.';
+  const thinkingRule = '학생의 AI 사용은 허용된다. 의도·성실도(정성) 문항은 정답/오답을 가리지 않고 다음 3가지 기준으로 공정하게 채점하라: ① 오늘 배운 개념과의 연관성 ② 단어 선택 이유 또는 미래 의도가 구체적으로 적혔는지(대상·행동·이유). 진심인지는 추측하지 마라. ③ 빈칸·"모름"·"없음"·단답 복사 같은 무성의 답안 대비 성실한 작성 정도. 내용이 부족하면 "개념 연관성이 부족함" 또는 "이유가 구체적이지 않음"처럼 작성 내용 기준으로만 설명하라. feedback에는 학생의 작성 내용을 인정하고 생각을 한 단계 더 넓혀 줄 격려형 피드백을 한 줄 포함하라.';
   // 외부 API 전송 시 개인정보 보호를 위해 항상 익명화된 이름(학생_1 등)과 익명 문서명(제출물_1 등)만 전송합니다.
   const rubricForPrompt = rubric
     ? rubric.items.filter(function(item) {
@@ -1755,8 +1788,7 @@ function gradeAssignmentWithApi_(job, answerKeyText, documents) {
       model: model,
       system: systemInstruction,
       messages: [{ role: 'user', content: prompt }],
-      max_tokens: outputTokens,
-      temperature: 0.1
+      max_tokens: outputTokens
     };
   } else {
     payload = {
@@ -1979,6 +2011,42 @@ function parseRubric_(answerKeyText) {
 }
 
 /**
+ * 채점표가 일부만 읽히면 점수가 잘못 환산되므로, 문제가 있으면 설명 문자열을 돌려줍니다(없으면 '').
+ */
+function findRubricProblem_(answerKeyText) {
+  const lines = String(answerKeyText || '').split(/\r?\n/).map(function(line) {
+    return line.replace(/^\s*(?:[-*•·●○▪▫|｜]+\s*|\d+[.)]\s+)+/, '').replace(/\*\*|__/g, '').trim();
+  });
+  const broken = lines.filter(function(line) {
+    return /^[\[［]\s*[A-Za-z]+\s*[-_]?\s*\d+\s*[\]］]\s*(?:[|｜]\s*)?(?:정량|정성|의도|성실)/.test(line) && !parseRubric_(line);
+  });
+  if (broken.length) return '채점표 형식 오류로 읽지 못한 줄이 있습니다: ' + broken[0].slice(0, 80);
+  const header = lines.join('\n').match(/\[채점표\]\s*총\s*[\d.]+\s*점\s*\(\s*정량\s*([\d.]+)\s*점\s*\/\s*(?:의도[·•\s]*성실도|정성)\s*([\d.]+)\s*점/);
+  if (!header) return '';
+  const rubric = parseRubric_(answerKeyText);
+  const quant = rubric ? rubric.quantMax : 0;
+  const qual = rubric ? rubric.qualMax : 0;
+  if (Math.abs(quant - Number(header[1])) > 0.001 || Math.abs(qual - Number(header[2])) > 0.001) {
+    return '채점표 첫 줄의 배점(정량 ' + header[1] + ' / 의도·성실도 ' + header[2] + ')과 읽은 문항 합계(' + quant + ' / ' + qual + ')가 다릅니다.';
+  }
+  return '';
+}
+
+/**
+ * 다른 학생의 전체 이름(3글자 이상)을 가립니다. 성을 뺀 이름은 과학 용어와 겹칠 수 있어 가리지 않습니다.
+ */
+function maskClassmateNames_(text, names) {
+  let masked = String(text || '');
+  (names || []).forEach(function(name) {
+    const pure = String(name || '').replace(/^[0-9]{1,8}\s*/, '').trim();
+    if (pure.length >= 3 && pure !== '이름 없는 학생') {
+      masked = masked.replace(new RegExp(escapeRegExp_(pure), 'g'), '다른학생');
+    }
+  });
+  return masked;
+}
+
+/**
  * AI가 문항별로 준 점수를 프로그램이 검증·합산합니다(문항 최대점 초과 방지, 합계는 코드로 계산).
  * 채점표 합계가 설정한 만점과 다르면 만점에 맞춰 비율로 환산합니다.
  */
@@ -1995,9 +2063,10 @@ function aggregateRubricScores_(result, job, rubric) {
   rubric.items.forEach(function(item) {
     if (item.type === 'qualitative' && !includeQual) return;
     const entry = byId[item.id];
-    let value = entry ? Number(entry.score) : NaN;
+    const rawScore = entry && entry.score != null ? String(entry.score).trim().replace(/\s*점$/, '') : '';
+    let value = rawScore === '' ? NaN : Number(rawScore);
     if (!isFinite(value)) {
-      if (!entry) missing.push(item.id);
+      missing.push(item.id);
       value = 0;
     }
     value = round_(clamp_(value, 0, item.max));
@@ -2129,7 +2198,7 @@ function normalizeGrade_(result, job, anonymousName, realStudentName, rubric) {
     itemDetail = aggregated.itemDetail;
     if (aggregated.missing.length) {
       forcedLowConfidence = true;
-      missingNote = ' [AI가 채점하지 않은 문항(0점 처리): ' + aggregated.missing.join(', ') + ']';
+      missingNote = ' [AI 점수가 없거나 읽을 수 없는 문항(0점 처리, 확인 필요): ' + aggregated.missing.join(', ') + ']';
     }
   }
   const rawFeedback = restoreAnonymousNameInText_(String(result.feedback || '') + missingNote, anonymousName, realStudentName);
