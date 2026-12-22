@@ -1708,7 +1708,7 @@ function gradeAssignmentWithApi_(job, answerKeyText, documents) {
     : '정량 문항(빈칸 채우기, 객관식, 주관식 등)만 점수에 반영한다. 의도·성실도(정성) 문항은 점수에 반영하지 않고 참고 피드백만 작성한다.';
   const rubric = parseRubric_(answerKeyText);
   const rubricRule = rubric
-    ? '정답지에는 문항별 채점표가 있고 gradingData.rubric에 문항 id·유형·영역·배점이 정리되어 있다. 각 학생마다 rubric의 모든 문항 id에 대해 답안에서 해당 부분을 찾아 0 이상 max 이하의 점수를 items 배열({"id","score","note"})로 반환하라. 문항 번호가 학습지에 B-1, C-1, D-1, E-1처럼 하이픈이 있거나 빈칸 (①)~(⑥)으로 표기되어 있어도 items의 id는 gradingData.rubric의 id를 그대로 사용하라. 총점·합계는 계산하지 마라(프로그램이 합산하므로 quantitativeScore·qualitativeScore·finalScore는 0으로 둔다). [정량 문항] 빈칸 채우기·객관식·주관식은 정답 및 핵심 개념 포함 여부 중심으로 채점하되, 정답지에 명시된 허용 표현·유의어(띄어쓰기·일상어·화학식 등)를 인정하고 부분 점수는 정답지 기준을 따른다. [의도·성실도(정성) 문항] 문장 만들기+단어 선택 이유, 미래 의도 기록란 등은 정답/오답을 가리지 않고 정답지 루브릭에 따라 공정하게 채점한다. 비어 있거나 안내 문장틀·예시 문장만 그대로 남은 칸, "모름"·"없음"·단답 복사 등 무성의 답안은 0점 처리한다. 만점이 아니거나 의도·성실도(정성) 문항이면 note에 20자 안팎의 짧은 이유를 적어라. ' + (job.gradingMode === 'all' ? '' : '이번 평가는 정량만 반영하므로 의도·성실도(정성) 문항은 채점하지 말고 items에서 빼라. ')
+    ? '정답지에는 문항별 채점표가 있고 gradingData.rubric에 문항 id·유형·영역·배점이 정리되어 있다. 각 학생마다 rubric의 모든 문항 id에 대해 답안에서 해당 부분을 찾아 0 이상 max 이하의 점수를 items 배열({"id","answer","score","note"})로 반환하라. answer에는 학생이 글자로 직접 적은 답을 그대로 옮기고(긴 답은 앞 60자), 찾지 못했거나 비어 있으면 빈 문자열과 0점을 반환하라. 보기·문장틀·지시문을 학생 답으로 옮기거나 추측해 채우지 마라. 색·굵게·밑줄·형광펜 같은 표시는 답으로 인정하지 않는다. 객관식은 "답: (  )" 칸의 번호를 답으로 보고, 그런 칸이 없는 학습지만 학생이 글자로 명시한 번호를 인정하라. 문항 번호가 학습지에 B-1, C-1, D-1, E-1처럼 하이픈이 있거나 빈칸 (①)~(⑥)으로 표기되어 있어도 items의 id는 gradingData.rubric의 id를 그대로 사용하라. 총점·합계는 계산하지 마라(프로그램이 합산하므로 quantitativeScore·qualitativeScore·finalScore는 0으로 둔다). [정량 문항] 빈칸 채우기·객관식·주관식은 정답 및 핵심 개념 포함 여부 중심으로 채점하되, 정답지에 명시된 허용 표현·유의어(띄어쓰기·일상어·화학식 등)를 인정하고 부분 점수는 정답지 기준을 따른다. [의도·성실도(정성) 문항] 문장 만들기+단어 선택 이유, 미래 의도 기록란 등은 정답/오답을 가리지 않고 정답지 루브릭에 따라 공정하게 채점한다. 비어 있거나 안내 문장틀·예시 문장만 그대로 남은 칸, "모름"·"없음"·단답 복사 등 무성의 답안은 0점 처리한다. 만점이 아니거나 의도·성실도(정성) 문항이면 note에 20자 안팎의 짧은 이유를 적어라. ' + (job.gradingMode === 'all' ? '' : '이번 평가는 정량만 반영하므로 의도·성실도(정성) 문항은 채점하지 말고 items에서 빼라. ')
     : '';
   const thinkingRule = '학생의 AI 사용은 허용된다. 의도·성실도(정성) 문항은 정답/오답을 가리지 않고 다음 3가지 기준으로 공정하게 채점하라: ① 오늘 배운 개념과의 연관성 ② 단어 선택 이유 또는 미래 의도가 구체적으로 적혔는지(대상·행동·이유). 진심인지는 추측하지 마라. ③ 빈칸·"모름"·"없음"·단답 복사 같은 무성의 답안 대비 성실한 작성 정도. 내용이 부족하면 "개념 연관성이 부족함" 또는 "이유가 구체적이지 않음"처럼 작성 내용 기준으로만 설명하라. feedback에는 학생의 작성 내용을 인정하고 생각을 한 단계 더 넓혀 줄 격려형 피드백을 한 줄 포함하라.';
   // 외부 API 전송 시 개인정보 보호를 위해 항상 익명화된 이름(학생_1 등)과 익명 문서명(제출물_1 등)만 전송합니다.
@@ -1749,7 +1749,7 @@ function gradeAssignmentWithApi_(job, answerKeyText, documents) {
     '정답지에 명시된 배점과 채점 기준을 우선하며, 불확실한 경우 confidence를 낮춰라.',
     '학생별 결과를 빠짐없이 반환하고 submissionId를 절대 변경하지 마라.',
     '오직 유효한 JSON만 반환하라. Markdown 코드 펜스나 설명은 금지한다.',
-    'JSON 형식: {"results":[{"submissionId":"문자열","items":[{"id":"문항 id","score":숫자,"note":"짧은 이유"}],"quantitativeScore":숫자,"qualitativeScore":숫자,"finalScore":숫자,"feedback":"짧고 구체적인 피드백","confidence":"high|medium|low"}]}',
+    'JSON 형식: {"results":[{"submissionId":"문자열","items":[{"id":"문항 id","answer":"학생이 적은 답","score":숫자,"note":"짧은 이유"}],"quantitativeScore":숫자,"qualitativeScore":숫자,"finalScore":숫자,"feedback":"짧고 구체적인 피드백","confidence":"high|medium|low"}]}',
     '\n=== GRADING DATA JSON ===\n' + gradingData
   ].join('\n');
   const outputTokens = normalizeOutputTokens_(job.maxOutputTokens);
@@ -2060,6 +2060,7 @@ function aggregateRubricScores_(result, job, rubric) {
   let qual = 0;
   const details = [];
   const missing = [];
+  const unanswered = [];
   rubric.items.forEach(function(item) {
     if (item.type === 'qualitative' && !includeQual) return;
     const entry = byId[item.id];
@@ -2069,10 +2070,15 @@ function aggregateRubricScores_(result, job, rubric) {
       missing.push(item.id);
       value = 0;
     }
+    const answer = entry && entry.answer != null ? String(entry.answer).replace(/\s+/g, ' ').trim().slice(0, 60) : '';
+    if (entry && !answer) {
+      unanswered.push(item.id);
+      value = 0;
+    }
     value = round_(clamp_(value, 0, item.max));
     if (item.type === 'quantitative') quant += value; else qual += value;
     const note = entry && entry.note ? String(entry.note).replace(/\s+/g, ' ').trim().slice(0, 60) : '';
-    details.push(item.id + ' ' + value + '/' + item.max + ((note && (item.type === 'qualitative' || value < item.max)) ? ' (' + note + ')' : ''));
+    details.push(item.id + ' ' + value + '/' + item.max + ' [답: ' + (answer || '못 찾음') + ']' + ((note && (item.type === 'qualitative' || value < item.max)) ? ' (' + note + ')' : ''));
   });
   const base = rubric.quantMax + (includeQual ? rubric.qualMax : 0);
   const maxScore = Number(job.maxScore) || 100;
@@ -2081,8 +2087,9 @@ function aggregateRubricScores_(result, job, rubric) {
     quantitativeScore: round_(quant * scale),
     qualitativeScore: includeQual ? round_(qual * scale) : 0,
     score: round_(clamp_((quant + (includeQual ? qual : 0)) * scale, 0, maxScore)),
-    itemDetail: details.join(' | ').slice(0, 1500),
-    missing: missing
+    itemDetail: details.join(' | ').slice(0, 4000),
+    missing: missing,
+    unanswered: unanswered
   };
 }
 
@@ -2199,6 +2206,10 @@ function normalizeGrade_(result, job, anonymousName, realStudentName, rubric) {
     if (aggregated.missing.length) {
       forcedLowConfidence = true;
       missingNote = ' [AI 점수가 없거나 읽을 수 없는 문항(0점 처리, 확인 필요): ' + aggregated.missing.join(', ') + ']';
+    }
+    if (aggregated.unanswered.length) {
+      forcedLowConfidence = true;
+      missingNote += ' [답을 찾지 못한 문항(0점 처리, 확인 필요): ' + aggregated.unanswered.join(', ') + ']';
     }
   }
   const rawFeedback = restoreAnonymousNameInText_(String(result.feedback || '') + missingNote, anonymousName, realStudentName);
